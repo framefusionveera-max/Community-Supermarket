@@ -1,0 +1,11 @@
+# Dependencies & build outputs
+server/node_modules/
+.dart_tool/
+.packages
+build/
+*.iml
+
+# Runtime order data & secrets
+server/data/orders.json
+.env
+.env.*

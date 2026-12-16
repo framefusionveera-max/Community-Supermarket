@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Community Mart — 10-Minute Doorstep Delivery</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-area">
+        <div class="brand-logo" title="Community Mart">⚡</div>
+        <div class="delivery-header">
+          <div class="eta-line">Delivery in <span>10 minutes</span></div>
+          <button id="memberBtn" class="address-picker" type="button">
+            <strong>HOME</strong> • Flat A-101 (M001) ▾
+          </button>
+        </div>
+      </div>
+
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input id="searchInput" class="search-input" type="search" placeholder='Search "atta", "amul butter", "maggi", "dettol"...' />
+      </div>
+
+      <div class="topbar-actions">
+        <button id="ordersNavBtn" class="nav-pill" type="button">📦 My Orders</button>
+        <button id="roleToggleBtn" class="nav-pill store-pill" type="button">
+          🏪 Store Portal <span id="newBadge" class="badge hidden">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="customerView" class="container">
+    <section class="hero-strip">
+      <div>
+        <div class="hero-kicker">COMMUNITY SUPERMARKET • 200 MEMBERS</div>
+        <h2>Skip the wait — fresh groceries at your doorstep in 10 mins</h2>
+        <p>Zero delivery fee for community residents • Direct UPI, Card &amp; Razorpay checkout</p>
+      </div>
+      <button id="changeMemberLink" class="hero-member-btn" type="button">
+        Delivering to <strong id="bannerFlat">Flat A-101</strong> <span>Change</span>
+      </button>
+    </section>
+
+    <div class="shop-layout">
+      <aside id="categorySidebar" class="category-sidebar"></aside>
+      <section class="catalog-panel">
+        <div class="catalog-header">
+          <h3 id="activeCategoryTitle">All Products</h3>
+          <span id="productCountLabel" class="muted-count">0 items</span>
+        </div>
+        <div id="productGrid" class="product-grid"></div>
+      </section>
+    </div>
+  </main>
+
+  <main id="ordersView" class="container hidden">
+    <div class="section-header">
+      <div>
+        <h2>My Orders</h2>
+        <p class="subtitle">Tracking live doorstep deliveries for <strong id="ordersMemberLabel">A-101</strong></p>
+      </div>
+      <button id="backToShopBtn" class="nav-pill" type="button">← Back to Shop</button>
+    </div>
+    <div id="myOrdersList" class="orders-list"></div>
+  </main>
+
+  <main id="storeView" class="container hidden">
+    <div class="summary-grid">
+      <div class="summary-card orange">
+        <span>New Orders</span>
+        <strong id="sumNew">0</strong>
+      </div>
+      <div class="summary-card blue">
+        <span>Picked (Out for Delivery)</span>
+        <strong id="sumPicked">0</strong>
+      </div>
+      <div class="summary-card green">
+        <span>Delivered</span>
+        <strong id="sumDelivered">0</strong>
+      </div>
+      <div class="summary-card dark">
+        <span>Today's Revenue</span>
+        <strong id="sumRevenue">₹0</strong>
+      </div>
+    </div>
+
+    <div class="tabs-row">
+      <button class="tab-btn active" data-tab="new" type="button">New Orders</button>
+      <button class="tab-btn" data-tab="confirmed" type="button">Picked / Delivery</button>
+      <button class="tab-btn" data-tab="delivered" type="button">Delivered</button>
+      <button class="tab-btn" data-tab="stock" type="button">Manage Stock</button>
+    </div>
+
+    <div id="storeContent" class="orders-list"></div>
+  </main>
+
+  <div id="floatingCart" class="floating-cart hidden">
+    <div class="floating-cart-info">
+      <div id="cartSummaryTop" class="cart-count">0 ITEMS</div>
+      <div id="cartSummaryPrice" class="cart-total">₹0</div>
+    </div>
+    <button id="openCheckoutBtn" class="checkout-cta" type="button">View Cart &amp; Pay →</button>
+  </div>
+
+  <!-- Member Switcher Modal -->
+  <div id="memberModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Select Community Flat / Member (200 Units)</h3>
+        <button id="closeMemberModal" class="icon-close" type="button">✕</button>
+      </div>
+      <input id="memberSearchInput" class="modal-search" type="search" placeholder="Search Flat (e.g. B-204), Member ID (M045), or Name..." />
+      <div id="memberList" class="member-list"></div>
+    </div>
+  </div>
+
+  <!-- Product Detail Quick Modal -->
+  <div id="productModal" class="modal hidden">
+    <div class="modal-card product-modal-card">
+      <div class="modal-header">
+        <span id="pmCategory" class="eta-chip">⚡ 10 MINS</span>
+        <button id="closeProductModal" class="icon-close" type="button">✕</button>
+      </div>
+      <div class="pm-img-wrap">
+        <img id="pmImg" alt="" />
+      </div>
+      <h3 id="pmTitle"></h3>
+      <p id="pmUnit" class="pm-unit"></p>
+      <p id="pmDesc" class="pm-desc"></p>
+      <div class="pm-footer">
+        <strong id="pmPrice" class="pm-price"></strong>
+        <div id="pmAction"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Blinkit-style Slide-Over Cart & Payment Drawer -->
+  <div id="checkoutModal" class="drawer-backdrop hidden">
+    <div class="cart-drawer">
+      <div class="drawer-header">
+        <div>
+          <h3>My Cart</h3>
+          <span class="drawer-eta">⚡ Doorstep delivery in 10 minutes</span>
+        </div>
+        <button id="closeCheckoutModal" class="icon-close" type="button">✕</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="free-delivery-banner">✓ Free doorstep delivery unlocked for community members</div>
+        <div id="checkoutItems" class="checkout-items"></div>
+
+        <div class="bill-box">
+          <h4>Bill Details</h4>
+          <div class="bill-row"><span>Items Total</span><span id="billItemsTotal">₹0</span></div>
+          <div class="bill-row"><span>Doorstep Delivery Charge</span><span class="free-text">FREE</span></div>
+          <div class="bill-row"><span>Handling Charge</span><span class="free-text">FREE</span></div>
+          <div class="bill-row grand"><span>Grand Total</span><span id="billGrandTotal">₹0</span></div>
+        </div>
+
+        <div class="address-box">
+          <h4>Delivering To</h4>
+          <div class="form-group">
+            <label>Member Name</label>
+            <input id="coName" type="text" />
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input id="coPhone" type="tel" />
+          </div>
+          <div class="form-group">
+            <label>Flat / Doorstep Address</label>
+            <input id="coAddress" type="text" />
+          </div>
+          <div class="form-group">
+            <label>Delivery Instructions</label>
+            <input id="coNotes" type="text" placeholder="e.g. Leave at door, Don't ring bell" />
+          </div>
+          <div class="form-group">
+            <label>Payment Gateway</label>
+            <div class="payment-options">
+              <label class="pay-opt"><input type="radio" name="payMethod" value="upi" checked /> <span>UPI (GPay / PhonePe)</span></label>
+              <label class="pay-opt"><input type="radio" name="payMethod" value="card" /> <span>Card</span></label>
+              <label class="pay-opt"><input type="radio" name="payMethod" value="netbanking" /> <span>NetBanking</span></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-footer">
+        <button id="payNowBtn" class="pay-btn" type="button">Pay &amp; Confirm Order</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

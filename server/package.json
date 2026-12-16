@@ -1,0 +1,14 @@
+{
+  "name": "community-supermarket-server",
+  "version": "1.1.0",
+  "description": "Backend for the Community Supermarket Flutter app and store portal",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0"
+  }
+}
