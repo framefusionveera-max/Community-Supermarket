@@ -23,6 +23,12 @@ class AppProvider extends ChangeNotifier {
   /// Current role: 'customer' or 'client'.
   String role = 'customer';
 
+  /// Store Client authentication token and username.
+  String? storeToken;
+  String? storeUsername;
+
+  bool get isStoreLoggedIn => storeToken != null && storeToken!.isNotEmpty;
+
   /// Current community member (defaults to M001 among the 200 members).
   Member currentMember = const Member(
     id: 'M001',
@@ -56,14 +62,21 @@ class AppProvider extends ChangeNotifier {
     try {
       final results = await Future.wait([
         fetchProducts(),
-        fetchOrders(),
+        fetchOrders(
+          customerId: isStoreLoggedIn ? null : currentMember.id,
+          storeToken: storeToken,
+        ),
         fetchMembers(),
-        fetchStoreSummary(),
       ]);
       products = results[0] as List<Product>;
       orders = results[1] as List<Order>;
       members = results[2] as List<Member>;
-      summary = results[3] as StoreSummary;
+
+      if (isStoreLoggedIn) {
+        try {
+          summary = await fetchStoreSummary(storeToken: storeToken);
+        } catch (_) {}
+      }
 
       final matched = members.where((m) => m.id == currentMember.id);
       if (matched.isNotEmpty) {
@@ -92,23 +105,51 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> loadOrders() async {
-    orders = await fetchOrders();
-    try {
-      summary = await fetchStoreSummary();
-    } catch (_) {}
+    orders = await fetchOrders(
+      customerId: isStoreLoggedIn ? null : currentMember.id,
+      storeToken: storeToken,
+    );
+    if (isStoreLoggedIn) {
+      try {
+        summary = await fetchStoreSummary(storeToken: storeToken);
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
   Future<void> refreshOrdersSilently() async {
     try {
-      final latestOrders = await fetchOrders();
-      final latestSummary = await fetchStoreSummary();
+      final latestOrders = await fetchOrders(
+        customerId: isStoreLoggedIn ? null : currentMember.id,
+        storeToken: storeToken,
+      );
       orders = latestOrders;
-      summary = latestSummary;
+      if (isStoreLoggedIn) {
+        summary = await fetchStoreSummary(storeToken: storeToken);
+      }
       notifyListeners();
     } catch (_) {
       // Ignore transient background poll errors.
     }
+  }
+
+  Future<void> loginStore(String username, String password) async {
+    final res = await loginStoreClient(username, password);
+    storeToken = res['token'] as String?;
+    storeUsername = res['username'] as String?;
+    await loadOrders();
+    notifyListeners();
+  }
+
+  void logoutStore() {
+    storeToken = null;
+    storeUsername = null;
+    summary = null;
+    if (role == 'client') {
+      role = 'customer';
+    }
+    notifyListeners();
+    refreshOrdersSilently();
   }
 
   Product? getProduct(String id) {
@@ -201,25 +242,29 @@ class AppProvider extends ChangeNotifier {
 
   /// Called by the store client to confirm ("pick") a new order.
   Future<void> confirmOrder(String orderId) async {
-    await updateOrderStatus(orderId, 'confirmed');
+    await updateOrderStatus(orderId, 'confirmed', storeToken: storeToken);
     await loadOrders();
   }
 
   /// Called by the store client to mark a picked order as delivered to doorstep.
   Future<void> deliverOrder(String orderId) async {
-    await updateOrderStatus(orderId, 'delivered');
+    await updateOrderStatus(orderId, 'delivered', storeToken: storeToken);
     await loadOrders();
   }
 
   /// Called by the store client to cancel a new order if needed.
   Future<void> cancelOrder(String orderId) async {
-    await updateOrderStatus(orderId, 'cancelled');
+    await updateOrderStatus(orderId, 'cancelled', storeToken: storeToken);
     await loadOrders();
   }
 
   /// Called by the store client to toggle item stock availability.
   Future<void> toggleProductStock(String productId, bool inStock) async {
-    final updated = await updateProduct(productId, inStock: inStock);
+    final updated = await updateProduct(
+      productId,
+      inStock: inStock,
+      storeToken: storeToken,
+    );
     final idx = products.indexWhere((p) => p.id == productId);
     if (idx >= 0) {
       products[idx] = updated;

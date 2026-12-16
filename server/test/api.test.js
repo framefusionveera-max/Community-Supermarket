@@ -106,18 +106,54 @@ test('simulated payment flow creates paid order and enforces status transitions'
 
     const orderId = verified.order.id;
 
-    // 3. Invalid direct transition new -> delivered should fail
-    const badTransition = await fetch(`${srv.baseUrl}/api/orders/${orderId}/status`, {
+    // 3. Unauthenticated store endpoints must reject with 401
+    const unauthPick = await fetch(`${srv.baseUrl}/api/orders/${orderId}/status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'confirmed' }),
+    });
+    assert.equal(unauthPick.status, 401);
+
+    const unauthAllOrders = await fetch(`${srv.baseUrl}/api/orders`);
+    assert.equal(unauthAllOrders.status, 401);
+
+    // 4. Customer can view their own orders without store login
+    const customerOrders = await fetch(`${srv.baseUrl}/api/orders?customerId=M012`).then((r) => r.json());
+    assert.equal(customerOrders.length, 1);
+
+    // 5. Wrong store password is rejected, valid store credentials return token
+    const badLogin = await fetch(`${srv.baseUrl}/api/store/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'storeadmin', password: 'wrong' }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const loginRes = await fetch(`${srv.baseUrl}/api/store/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'storeadmin', password: 'store@123' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = await loginRes.json();
+    assert.ok(token);
+    const storeHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+
+    // 6. Invalid direct transition new -> delivered should fail
+    const badTransition = await fetch(`${srv.baseUrl}/api/orders/${orderId}/status`, {
+      method: 'PUT',
+      headers: storeHeaders,
       body: JSON.stringify({ status: 'delivered' }),
     });
     assert.equal(badTransition.status, 400);
 
-    // 4. Store client confirms ("picks") order: new -> confirmed
+    // 7. Store client confirms ("picks") order: new -> confirmed
     const pickRes = await fetch(`${srv.baseUrl}/api/orders/${orderId}/status`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: storeHeaders,
       body: JSON.stringify({ status: 'confirmed' }),
     });
     assert.equal(pickRes.status, 200);
@@ -125,10 +161,10 @@ test('simulated payment flow creates paid order and enforces status transitions'
     assert.equal(picked.status, 'confirmed');
     assert.ok(picked.confirmedAt);
 
-    // 5. Store client delivers order to doorstep: confirmed -> delivered
+    // 8. Store client delivers order to doorstep: confirmed -> delivered
     const deliverRes = await fetch(`${srv.baseUrl}/api/orders/${orderId}/status`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: storeHeaders,
       body: JSON.stringify({ status: 'delivered' }),
     });
     assert.equal(deliverRes.status, 200);
@@ -136,8 +172,10 @@ test('simulated payment flow creates paid order and enforces status transitions'
     assert.equal(delivered.status, 'delivered');
     assert.ok(delivered.deliveredAt);
 
-    // 6. Store summary reflects delivered order and revenue
-    const summary = await fetch(`${srv.baseUrl}/api/store/summary`).then((r) => r.json());
+    // 9. Store summary reflects delivered order and revenue
+    const summary = await fetch(`${srv.baseUrl}/api/store/summary`, {
+      headers: storeHeaders,
+    }).then((r) => r.json());
     assert.equal(summary.deliveredCount, 1);
     assert.equal(summary.todayRevenue, expectedTotal);
   } finally {
@@ -148,9 +186,26 @@ test('simulated payment flow creates paid order and enforces status transitions'
 test('out-of-stock product blocks checkout and member login updates profile', async () => {
   const srv = await startTestServer();
   try {
-    const patchRes = await fetch(`${srv.baseUrl}/api/products/p1`, {
+    const storeLoginRes = await fetch(`${srv.baseUrl}/api/store/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'storeadmin', password: 'store@123' }),
+    });
+    const { token } = await storeLoginRes.json();
+
+    const unauthPatch = await fetch(`${srv.baseUrl}/api/products/p1`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inStock: false }),
+    });
+    assert.equal(unauthPatch.status, 401);
+
+    const patchRes = await fetch(`${srv.baseUrl}/api/products/p1`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ inStock: false }),
     });
     assert.equal(patchRes.status, 200);

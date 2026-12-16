@@ -40,6 +40,14 @@ function createApp(options = {}) {
     options.razorpayKeyId ?? process.env.RAZORPAY_KEY_ID ?? '';
   const razorpayKeySecret =
     options.razorpayKeySecret ?? process.env.RAZORPAY_KEY_SECRET ?? '';
+  const storeUsername =
+    options.storeUsername ?? process.env.STORE_USERNAME ?? 'storeadmin';
+  const storePassword =
+    options.storePassword ?? process.env.STORE_PASSWORD ?? 'store@123';
+  const storeTokenSecret =
+    options.storeTokenSecret ??
+    process.env.STORE_TOKEN_SECRET ??
+    crypto.createHash('sha256').update(`${storeUsername}:${storePassword}:cs-salt`).digest('hex');
 
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -92,6 +100,66 @@ function createApp(options = {}) {
     }
   }
 
+  function safeEqualStrings(a, b) {
+    const bufA = Buffer.from(String(a), 'utf8');
+    const bufB = Buffer.from(String(b), 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
+  function issueStoreToken(username) {
+    const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 7; // 7 days
+    const payload = Buffer.from(
+      JSON.stringify({ username, role: 'store_client', exp: expiresAt })
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', storeTokenSecret)
+      .update(payload)
+      .digest('base64url');
+    return { token: `${payload}.${sig}`, expiresAt };
+  }
+
+  function verifyStoreToken(token) {
+    if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+    const [payload, sig] = token.split('.');
+    if (!payload || !sig) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', storeTokenSecret)
+      .update(payload)
+      .digest('base64url');
+    if (!safeEqualStrings(sig, expectedSig)) return null;
+    try {
+      const decoded = JSON.parse(
+        Buffer.from(payload, 'base64url').toString('utf8')
+      );
+      if (!decoded || decoded.exp < Date.now() || decoded.role !== 'store_client') {
+        return null;
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractBearerToken(req) {
+    const auth = req.headers.authorization || '';
+    if (auth.toLowerCase().startsWith('bearer ')) {
+      return auth.slice(7).trim();
+    }
+    return null;
+  }
+
+  function requireStoreAuth(req, res, next) {
+    const decoded = verifyStoreToken(extractBearerToken(req));
+    if (!decoded) {
+      return res
+        .status(401)
+        .json({ error: 'Store Client login required. Please sign in.' });
+    }
+    req.storeUser = decoded;
+    next();
+  }
+
   function computeOrderItems(rawItems) {
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
       return { error: 'Cart items are required' };
@@ -139,6 +207,30 @@ function createApp(options = {}) {
     );
   }
 
+  // ---------- Store Client Auth ----------
+
+  app.post('/api/store/login', (req, res) => {
+    const { username, password } = req.body || {};
+    const suppliedUser = username ? String(username).trim() : storeUsername;
+    const suppliedPass = password !== undefined ? String(password) : '';
+
+    if (
+      !safeEqualStrings(suppliedUser.toLowerCase(), storeUsername.toLowerCase()) ||
+      !safeEqualStrings(suppliedPass, storePassword)
+    ) {
+      return res
+        .status(401)
+        .json({ error: 'Invalid store username or password' });
+    }
+
+    const { token, expiresAt } = issueStoreToken(storeUsername);
+    res.json({ ok: true, token, username: storeUsername, expiresAt });
+  });
+
+  app.get('/api/store/me', requireStoreAuth, (req, res) => {
+    res.json({ authenticated: true, username: req.storeUser.username });
+  });
+
   // ---------- Health ----------
 
   app.get('/api/health', (req, res) => {
@@ -180,7 +272,7 @@ function createApp(options = {}) {
     res.json(product);
   });
 
-  app.post('/api/products', (req, res) => {
+  app.post('/api/products', requireStoreAuth, (req, res) => {
     const { name, category, price, unit, description, emoji, inStock } =
       req.body;
     if (!name || !category || price === undefined || Number(price) <= 0) {
@@ -203,7 +295,7 @@ function createApp(options = {}) {
     res.status(201).json(newProduct);
   });
 
-  app.patch('/api/products/:id', (req, res) => {
+  app.patch('/api/products/:id', requireStoreAuth, (req, res) => {
     const product = products.find((p) => p.id === req.params.id);
     if (!product) {
       return res.status(404).json({ error: 'Product not found' });
@@ -517,6 +609,14 @@ function createApp(options = {}) {
   });
 
   app.get('/api/orders', (req, res) => {
+    if (!req.query.customerId) {
+      const decoded = verifyStoreToken(extractBearerToken(req));
+      if (!decoded) {
+        return res
+          .status(401)
+          .json({ error: 'Store Client login required to view all orders' });
+      }
+    }
     let list = [...orders].sort(
       (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
     );
@@ -545,7 +645,7 @@ function createApp(options = {}) {
     confirmed: ['delivered'],
   };
 
-  app.put('/api/orders/:id/status', (req, res) => {
+  app.put('/api/orders/:id/status', requireStoreAuth, (req, res) => {
     const order = orders.find((o) => o.id === req.params.id);
     if (!order) {
       return res.status(404).json({ error: 'Order not found' });
@@ -568,7 +668,7 @@ function createApp(options = {}) {
     res.json(order);
   });
 
-  app.get('/api/store/summary', (req, res) => {
+  app.get('/api/store/summary', requireStoreAuth, (req, res) => {
     const todayPrefix = new Date().toISOString().slice(0, 10);
     let newCount = 0;
     let confirmedCount = 0;

@@ -12,6 +12,16 @@ class StoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+
+    if (!provider.isStoreLoggedIn) {
+      final loginBody = const _StoreLoginView();
+      if (embedded) return loginBody;
+      return Scaffold(
+        appBar: AppBar(title: const Text('Store Client Login')),
+        body: loginBody,
+      );
+    }
+
     final newOrders =
         provider.orders.where((o) => o.status == 'new').toList();
     final pickedOrders =
@@ -74,9 +84,126 @@ class StoreScreen extends StatelessWidget {
             icon: const Icon(Icons.refresh),
             onPressed: provider.loadOrders,
           ),
+          IconButton(
+            icon: const Icon(Icons.lock_outline),
+            tooltip: 'Logout Store Portal',
+            onPressed: provider.logoutStore,
+          ),
         ],
       ),
       body: body,
+    );
+  }
+}
+
+class _StoreLoginView extends StatefulWidget {
+  const _StoreLoginView();
+
+  @override
+  State<_StoreLoginView> createState() => _StoreLoginViewState();
+}
+
+class _StoreLoginViewState extends State<_StoreLoginView> {
+  final TextEditingController _userController =
+      TextEditingController(text: 'storeadmin');
+  final TextEditingController _passController = TextEditingController();
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _userController.dispose();
+    _passController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await context.read<AppProvider>().loginStore(
+            _userController.text.trim(),
+            _passController.text,
+          );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.storefront,
+                  size: 48,
+                  color: Color(0xFF0C831F),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Store Client Login',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Enter store owner username and password to receive & deliver orders.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _userController,
+                  decoration: const InputDecoration(
+                    labelText: 'Store Username',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _passController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Store Password',
+                    border: OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Colors.red.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _loading ? null : _submit,
+                  icon: const Icon(Icons.lock_open),
+                  label: Text(_loading ? 'Signing in...' : 'Unlock Store Portal'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -107,6 +234,12 @@ class _SummaryStrip extends StatelessWidget {
             'Today Sales',
             '₹${todayRev.toStringAsFixed(0)}',
             const Color(0xFF0C831F),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            icon: const Icon(Icons.lock_outline),
+            tooltip: 'Lock Store Portal',
+            onPressed: provider.logoutStore,
           ),
         ],
       ),

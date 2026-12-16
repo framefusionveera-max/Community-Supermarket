@@ -106,11 +106,33 @@ Future<Product?> fetchProduct(String id) async {
   return Product.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
 }
 
+/// Authenticates the Store Client with username + password and returns a Bearer token.
+Future<Map<String, dynamic>> loginStoreClient(
+  String username,
+  String password,
+) async {
+  final response = await http
+      .post(
+        Uri.parse('$apiBaseUrl/api/store/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'username': username,
+          'password': password,
+        }),
+      )
+      .timeout(_requestTimeout);
+  if (response.statusCode != 200) {
+    throw Exception(_extractError(response, 'Invalid store credentials'));
+  }
+  return jsonDecode(response.body) as Map<String, dynamic>;
+}
+
 /// Updates product availability/price from the store client.
 Future<Product> updateProduct(
   String productId, {
   bool? inStock,
   double? price,
+  String? storeToken,
 }) async {
   final body = <String, dynamic>{};
   if (inStock != null) body['inStock'] = inStock;
@@ -119,7 +141,11 @@ Future<Product> updateProduct(
   final response = await http
       .patch(
         Uri.parse('$apiBaseUrl/api/products/$productId'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (storeToken != null && storeToken.isNotEmpty)
+            'Authorization': 'Bearer $storeToken',
+        },
         body: jsonEncode(body),
       )
       .timeout(_requestTimeout);
@@ -227,14 +253,26 @@ Future<Order> verifyPaymentAndCreateOrder({
 }
 
 /// Loads orders, optionally filtered by customer id or status.
-Future<List<Order>> fetchOrders({String? customerId, String? status}) async {
+Future<List<Order>> fetchOrders({
+  String? customerId,
+  String? status,
+  String? storeToken,
+}) async {
   final params = <String, String>{};
   if (customerId != null) params['customerId'] = customerId;
   if (status != null) params['status'] = status;
   final uri = Uri.parse('$apiBaseUrl/api/orders').replace(
     queryParameters: params.isEmpty ? null : params,
   );
-  final response = await http.get(uri).timeout(_requestTimeout);
+  final response = await http
+      .get(
+        uri,
+        headers: {
+          if (storeToken != null && storeToken.isNotEmpty)
+            'Authorization': 'Bearer $storeToken',
+        },
+      )
+      .timeout(_requestTimeout);
   if (response.statusCode != 200) {
     throw Exception(_extractError(response, 'Failed to load orders'));
   }
@@ -272,11 +310,19 @@ Future<Order> createOrder(Order order) async {
 }
 
 /// Updates the status of an order (used by the store client).
-Future<Order> updateOrderStatus(String orderId, String status) async {
+Future<Order> updateOrderStatus(
+  String orderId,
+  String status, {
+  String? storeToken,
+}) async {
   final response = await http
       .put(
         Uri.parse('$apiBaseUrl/api/orders/$orderId/status'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (storeToken != null && storeToken.isNotEmpty)
+            'Authorization': 'Bearer $storeToken',
+        },
         body: jsonEncode({'status': status}),
       )
       .timeout(_requestTimeout);
@@ -287,9 +333,15 @@ Future<Order> updateOrderStatus(String orderId, String status) async {
 }
 
 /// Fetches summary metrics for the store client dashboard.
-Future<StoreSummary> fetchStoreSummary() async {
+Future<StoreSummary> fetchStoreSummary({String? storeToken}) async {
   final response = await http
-      .get(Uri.parse('$apiBaseUrl/api/store/summary'))
+      .get(
+        Uri.parse('$apiBaseUrl/api/store/summary'),
+        headers: {
+          if (storeToken != null && storeToken.isNotEmpty)
+            'Authorization': 'Bearer $storeToken',
+        },
+      )
       .timeout(_requestTimeout);
   if (response.statusCode != 200) {
     throw Exception(_extractError(response, 'Failed to load store summary'));

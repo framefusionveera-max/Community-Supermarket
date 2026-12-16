@@ -13,8 +13,10 @@ A full-stack ordering and doorstep-delivery app for a **200-member residential c
   - Built-in **Simulated Payment Sheet** (UPI / Card / NetBanking) when Razorpay keys are not configured.
 - **Order Confirmation & Live Tracking**: 3-step live status (`Order Received by Store` -> `Picked & Out for Delivery` -> `Delivered to Doorstep`).
 
-### Store Client Portal
+### Store Client Portal (Password Protected)
 - Switch between **Customer** and **Store Client** directly from the top bar.
+- Protected by Store Client login (`POST /api/store/login` with Bearer token):
+  - Default credentials: username `storeadmin`, password `store@123` (override in production with `STORE_USERNAME` and `STORE_PASSWORD` environment variables).
 - Receive new paid orders automatically (live polling in Flutter + Server-Sent Events in the web portal).
 - Segmented tabs: **New**, **Picked**, **Done**, and **Stock**.
 - One-tap **Confirm & Pick Order** (`new -> confirmed`) and **Mark Delivered to Doorstep** (`confirmed -> delivered`).

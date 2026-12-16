@@ -2,8 +2,11 @@ const state = {
   products: [],
   members: [],
   orders: [],
+  myOrders: [],
   summary: null,
   cart: {},
+  storeToken: localStorage.getItem('cs_store_token') || '',
+  storeUser: localStorage.getItem('cs_store_user') || '',
   currentMember: {
     id: 'M001',
     name: 'Member A-101',
@@ -40,28 +43,61 @@ function showToast(msg) {
 }
 
 async function api(path, options = {}) {
+  const { auth = false, headers: extraHeaders = {}, ...rest } = options;
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+  if (auth && state.storeToken) {
+    headers.Authorization = `Bearer ${state.storeToken}`;
+  }
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    headers,
+    ...rest,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    if (res.status === 401 && auth) {
+      clearStoreAuth();
+    }
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
   return data;
 }
 
+function setStoreAuth(token, username) {
+  state.storeToken = token;
+  state.storeUser = username;
+  localStorage.setItem('cs_store_token', token);
+  localStorage.setItem('cs_store_user', username);
+}
+
+function clearStoreAuth() {
+  state.storeToken = '';
+  state.storeUser = '';
+  state.orders = [];
+  state.summary = null;
+  localStorage.removeItem('cs_store_token');
+  localStorage.removeItem('cs_store_user');
+}
+
 async function loadInitial() {
-  const [products, members, orders, summary] = await Promise.all([
+  const [products, members] = await Promise.all([
     api('/api/products'),
     api('/api/members'),
-    api('/api/orders'),
-    api('/api/store/summary'),
   ]);
   state.products = products;
   state.members = members;
-  state.orders = orders;
-  state.summary = summary;
   const found = members.find((m) => m.id === state.currentMember.id);
   if (found) state.currentMember = found;
+
+  if (state.storeToken) {
+    try {
+      const me = await api('/api/store/me', { auth: true });
+      state.storeUser = me.username;
+    } catch (_) {
+      clearStoreAuth();
+    }
+  }
+
+  await refreshOrders();
   renderAll();
   connectLiveStream();
 }
@@ -81,18 +117,40 @@ function connectLiveStream() {
 }
 
 async function refreshOrders() {
-  const [orders, summary] = await Promise.all([
-    api('/api/orders'),
-    api('/api/store/summary'),
-  ]);
-  state.orders = orders;
-  state.summary = summary;
+  const myOrders = await api(
+    `/api/orders?customerId=${encodeURIComponent(state.currentMember.id)}`
+  );
+  state.myOrders = myOrders;
+
+  if (state.storeToken) {
+    try {
+      const [orders, summary] = await Promise.all([
+        api('/api/orders', { auth: true }),
+        api('/api/store/summary', { auth: true }),
+      ]);
+      state.orders = orders;
+      state.summary = summary;
+    } catch (_) {
+      // Token expired or cleared
+    }
+  }
   renderHeader();
   if (state.view === 'orders') renderMyOrders();
-  if (state.view === 'store') renderStore();
+  if (state.view === 'store') {
+    if (!state.storeToken) {
+      switchView('customer');
+      openStoreLoginModal();
+    } else {
+      renderStore();
+    }
+  }
 }
 
 function switchView(view) {
+  if (view === 'store' && !state.storeToken) {
+    openStoreLoginModal();
+    return;
+  }
   state.view = view;
   el('customerView').classList.toggle('hidden', view !== 'customer');
   el('ordersView').classList.toggle('hidden', view !== 'orders');
@@ -100,7 +158,10 @@ function switchView(view) {
   renderHeader();
   renderCartBar();
   if (view === 'orders') renderMyOrders();
-  if (view === 'store') renderStore();
+  if (view === 'store') {
+    el('storeUserLabel').textContent = state.storeUser || 'storeadmin';
+    refreshOrders();
+  }
 }
 
 function renderHeader() {
@@ -281,7 +342,7 @@ function statusText(status) {
 }
 
 function renderMyOrders() {
-  const list = state.orders.filter((o) => o.customerId === state.currentMember.id);
+  const list = state.myOrders;
   const root = el('myOrdersList');
   if (list.length === 0) {
     root.innerHTML = '<div class="order-card">No orders yet for this member.</div>';
@@ -338,6 +399,7 @@ function renderStore() {
       card.querySelector('button').onclick = async () => {
         const updated = await api(`/api/products/${p.id}`, {
           method: 'PATCH',
+          auth: true,
           body: JSON.stringify({ inStock: p.inStock === false }),
         });
         p.inStock = updated.inStock;
@@ -380,6 +442,7 @@ function renderStore() {
       pickBtn.onclick = async () => {
         await api(`/api/orders/${o.id}/status`, {
           method: 'PUT',
+          auth: true,
           body: JSON.stringify({ status: 'confirmed' }),
         });
         await refreshOrders();
@@ -392,6 +455,7 @@ function renderStore() {
       cancelBtn.onclick = async () => {
         await api(`/api/orders/${o.id}/status`, {
           method: 'PUT',
+          auth: true,
           body: JSON.stringify({ status: 'cancelled' }),
         });
         await refreshOrders();
@@ -405,6 +469,7 @@ function renderStore() {
       deliverBtn.onclick = async () => {
         await api(`/api/orders/${o.id}/status`, {
           method: 'PUT',
+          auth: true,
           body: JSON.stringify({ status: 'delivered' }),
         });
         await refreshOrders();
@@ -445,9 +510,10 @@ function renderMemberList(q) {
       </div>
       <span>${m.id === state.currentMember.id ? '✓ Active' : 'Select'}</span>
     `;
-    row.onclick = () => {
+    row.onclick = async () => {
       state.currentMember = m;
       el('memberModal').classList.add('hidden');
+      await refreshOrders();
       renderHeader();
       if (state.view === 'orders') renderMyOrders();
       showToast(`Switched to ${m.flatNo} (${m.id})`);
@@ -562,6 +628,48 @@ el('roleToggleBtn').onclick = () => switchView(state.view === 'store' ? 'custome
 el('openCheckoutBtn').onclick = openCheckoutModal;
 el('closeCheckoutModal').onclick = () => el('checkoutModal').classList.add('hidden');
 el('payNowBtn').onclick = handleCheckoutPay;
+
+function openStoreLoginModal() {
+  el('storeLoginError').classList.add('hidden');
+  el('storeLoginError').textContent = '';
+  el('storeLoginPass').value = '';
+  el('storeLoginModal').classList.remove('hidden');
+  setTimeout(() => el('storeLoginPass').focus(), 50);
+}
+
+el('closeStoreLoginModal').onclick = () => el('storeLoginModal').classList.add('hidden');
+el('storeLogoutBtn').onclick = () => {
+  clearStoreAuth();
+  switchView('customer');
+  showToast('Store Portal locked');
+};
+el('storeLoginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = el('storeLoginSubmit');
+  const errBox = el('storeLoginError');
+  errBox.classList.add('hidden');
+  btn.disabled = true;
+  btn.textContent = 'Verifying...';
+  try {
+    const res = await api('/api/store/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: el('storeLoginUser').value.trim(),
+        password: el('storeLoginPass').value,
+      }),
+    });
+    setStoreAuth(res.token, res.username);
+    el('storeLoginModal').classList.add('hidden');
+    switchView('store');
+    showToast('Welcome to Store Portal!');
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Unlock Store Portal';
+  }
+});
 
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.onclick = () => {
